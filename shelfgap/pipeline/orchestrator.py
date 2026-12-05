@@ -98,7 +98,7 @@ class Pipeline:
         # Step 2: Filter
         filtered = []
         for p in products:
-            if not p.upc:
+            if not p.upc and not p.walmart_id:
                 continue
             if p.walmart_price is None:
                 continue
@@ -106,18 +106,27 @@ class Pipeline:
                 continue
             if p.walmart_seller_count is not None and p.walmart_seller_count > cfg.max_sellers:
                 continue
-            if p.brand.lower() in [b.lower() for b in cfg.brands_blacklist]:
+            if p.brand and p.brand.lower() in [b.lower() for b in cfg.brands_blacklist]:
                 continue
             filtered.append(p)
 
         logger.info("Step 2 — %d products after filtering (from %d)", len(filtered), len(products))
 
-        # Step 3: Enrich with Amazon + eBay data
+        # Step 3: Enrich with Amazon + eBay data (skips if no UPC or no API keys)
+        enriched_count = 0
         for p in filtered:
-            self.amazon_enricher.enrich(p)
-            self.ebay_enricher.enrich(p)
+            if p.upc:
+                try:
+                    self.amazon_enricher.enrich(p)
+                    enriched_count += 1
+                except Exception:
+                    logger.debug("Amazon enrichment failed for %s", p.upc, exc_info=True)
+                try:
+                    self.ebay_enricher.enrich(p)
+                except Exception:
+                    logger.debug("eBay enrichment failed for %s", p.upc, exc_info=True)
 
-        logger.info("Step 3 — Enriched %d products", len(filtered))
+        logger.info("Step 3 — Enriched %d/%d products (rest have no UPC)", enriched_count, len(filtered))
 
         # Step 4: Match against distributor catalogs
         matches = []
@@ -203,7 +212,7 @@ class Pipeline:
         )
 
         return Opportunity(
-            upc=product.upc,
+            upc=product.upc or product.walmart_id or "",
             opportunity_type=opp_type,
             decision=decision,
             score_overall=score.overall,
@@ -230,13 +239,21 @@ class Pipeline:
 
     @staticmethod
     def _best_sell_target(product: Product) -> tuple[float | None, str]:
-        """Pick the highest sell price across Amazon and eBay."""
+        """Pick the highest sell price across Amazon and eBay.
+
+        Falls back to Walmart was_price as a rough market value estimate
+        when no cross-marketplace data is available.
+        """
         candidates: list[tuple[float, str]] = []
 
         if product.amazon_price and product.amazon_price > 0:
             candidates.append((product.amazon_price, "amazon"))
         if product.ebay_median_sold_price and product.ebay_median_sold_price > 0:
             candidates.append((product.ebay_median_sold_price, "ebay"))
+
+        # Fallback: use Walmart's was_price as a market value proxy
+        if not candidates and product.walmart_was_price and product.walmart_was_price > 0:
+            candidates.append((product.walmart_was_price, "walmart_msrp"))
 
         if not candidates:
             return None, ""

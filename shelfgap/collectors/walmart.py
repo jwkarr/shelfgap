@@ -97,7 +97,7 @@ class WalmartCollector:
         if resp.status_code != 200:
             return []
         data = resp.json()
-        return [self._parse_listing(item) for item in data.get("results", [])]
+        return [self._parse_listing(item) for item in data.get("products", [])]
 
     def get_deals(
         self,
@@ -110,7 +110,12 @@ class WalmartCollector:
         if resp.status_code != 200:
             return []
         data = resp.json()
-        return [self._parse_listing(item) for item in data.get("results", [])]
+        is_clearance = deal_type == "clearance"
+        is_rollback = deal_type == "rollback"
+        return [
+            self._parse_listing(item, is_clearance=is_clearance, is_rollback=is_rollback)
+            for item in data.get("products", [])
+        ]
 
     def get_category_products(
         self,
@@ -123,7 +128,7 @@ class WalmartCollector:
         if resp.status_code != 200:
             return []
         data = resp.json()
-        return [self._parse_listing(item) for item in data.get("results", [])]
+        return [self._parse_listing(item) for item in data.get("products", [])]
 
     # --- Parsers ---
 
@@ -146,19 +151,32 @@ class WalmartCollector:
             is_rollback=data.get("is_rollback", False),
         )
 
-    def _parse_listing(self, item: dict) -> Product:
+    def _parse_listing(
+        self,
+        item: dict,
+        *,
+        is_clearance: bool = False,
+        is_rollback: bool = False,
+    ) -> Product:
+        # The listing API uses "name" for title and "other_offers_count" for seller count.
+        # UPC is not available on listing results — only on product detail pages.
+        seller_count = item.get("other_offers_count")
+        if seller_count is not None:
+            seller_count = seller_count + 1  # other_offers_count is *additional* sellers
+
         return Product(
             upc=item.get("upc", ""),
             walmart_id=str(item.get("id", "")),
-            title=item.get("title", ""),
+            title=item.get("name", "") or item.get("title", ""),
             brand=item.get("brand", ""),
+            category=item.get("product_type", ""),
             walmart_price=item.get("price"),
             walmart_was_price=item.get("was_price"),
-            walmart_seller_count=item.get("offers_count"),
+            walmart_seller_count=seller_count,
             walmart_stock_status=_map_stock_status(item.get("availability")),
             walmart_stock_note=item.get("stock_note", ""),
-            is_clearance=item.get("is_clearance", False),
-            is_rollback=item.get("is_rollback", False),
+            is_clearance=is_clearance or item.get("is_clearance", False),
+            is_rollback=is_rollback or item.get("is_rollback", False),
         )
 
     def _parse_offer(self, data: dict) -> SellerOffer:

@@ -98,9 +98,9 @@ def _print_results(opps: list) -> None:
     for opp in opps:
         if opp.decision.value == "pass":
             continue
-        emoji = {"hot": "🔥", "watch": "👀"}.get(opp.decision.value, "")
-        print(f"{emoji} [{opp.score_overall:.0f}] {opp.title[:60]}")
-        print(f"   Buy: ${opp.buy_price:.2f} ({opp.buy_marketplace}) → Sell: ${opp.sell_price:.2f} ({opp.sell_marketplace})")
+        tag = {"hot": "[HOT]", "watch": "[WATCH]"}.get(opp.decision.value, "")
+        print(f"{tag} [{opp.score_overall:.0f}] {opp.title[:60]}")
+        print(f"   Buy: ${opp.buy_price:.2f} ({opp.buy_marketplace}) -> Sell: ${opp.sell_price:.2f} ({opp.sell_marketplace})")
         print(f"   Profit: ${opp.net_profit:.2f} | ROI: {opp.roi_pct:.1f}% | Sellers: {opp.seller_count}")
         print(f"   Type: {opp.opportunity_type.value}")
         print()
